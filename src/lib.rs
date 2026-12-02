@@ -166,7 +166,7 @@ pub mod prelude {
     // Core composition
     pub use crate::composition::{Composition, DrumGrid, DrumType, Tempo};
     pub use crate::engine::{AudioEngine, SamplePlaybackBuilder, SoundId};
-    pub use crate::track::Mixer;
+    pub use crate::track::{Mixer, SpatialPositionSource, TweenState};
 
     // Error handling
     pub use crate::error::{Result, TunesError};

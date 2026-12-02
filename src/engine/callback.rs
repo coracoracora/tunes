@@ -4,14 +4,13 @@
 
 use super::active_sound::ActiveSound;
 use super::commands::{AudioCommand, SoundId};
-use dashmap::DashMap;
 #[cfg(not(target_arch = "wasm32"))]
 use super::streaming::StreamingSound;
 use crate::synthesis::simd::{SimdWidth, SIMD};
-use crate::synthesis::spatial::{
-    ListenerConfig, SpatialParams, Vec3, calculate_spatial_with_cone,
-};
+use crate::synthesis::spatial::{calculate_spatial_with_cone, ListenerConfig, SpatialParams, Vec3};
+use crate::track::SpatialPositionSource;
 use crossbeam::epoch::{self, Atomic, Owned};
+use dashmap::DashMap;
 use ringbuf::{traits::Split, HeapRb};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -122,17 +121,23 @@ pub(crate) fn handle_command(
                 sound.paused = false;
             }
         }
+        AudioCommand::SetSoundPositionSource { id, source } => {
+            let index = id as usize;
+            if let Some(Some(sound)) = active_sounds.get_mut(index) {
+                sound.spatial_position_source = source
+            }
+        }
         AudioCommand::SetSoundPosition { id, position } => {
             let index = id as usize;
             if let Some(Some(sound)) = active_sounds.get_mut(index) {
-                sound.spatial_position = Some(position);
+                sound.spatial_position_source = SpatialPositionSource::Static(position);
                 sound.spatial_dirty = true; // Mark for recalculation
             }
         }
         AudioCommand::SetSoundVelocity { id, vx, vy, vz } => {
             let index = id as usize;
             if let Some(Some(sound)) = active_sounds.get_mut(index) {
-                if let Some(pos) = &mut sound.spatial_position {
+                if let SpatialPositionSource::Static(pos) = &mut sound.spatial_position_source {
                     pos.set_velocity(vx, vy, vz);
                 }
             }
@@ -418,7 +423,7 @@ pub(crate) fn mix_sounds(
         // Calculate spatial audio if runtime position is set
         // Use cached values if nothing changed, otherwise recalculate
         let (mut spatial_volume, spatial_pan, spatial_pitch, spatial_occlusion) =
-            if let Some(pos) = &sound.spatial_position {
+            if let SpatialPositionSource::Static(pos) = &sound.spatial_position_source {
                 if sound.spatial_dirty {
                     // Recalculate spatial audio
                     let result = calculate_spatial_with_cone(
@@ -442,6 +447,48 @@ pub(crate) fn mix_sounds(
                         sound.cached_spatial_pitch,
                         sound.occlusion, // Occlusion is just read directly, not cached
                     )
+                }
+            } else if let SpatialPositionSource::Fn(f) = &sound.spatial_position_source {
+                // The spatial position is dynamic, based upon the current tween state.
+                // Call to derive a value.
+                // These are always considered "dirty".
+                if let Some(pos) = f(sound.spatial_tween_state()) {
+                    let result = calculate_spatial_with_cone(
+                        &pos,
+                        listener,
+                        spatial_params,
+                        sound.spatial_cone.as_ref(),
+                        sound.occlusion,
+                    );
+                    // Cache the results
+                    sound.cached_spatial_volume = result.volume;
+                    sound.cached_spatial_pan = result.pan;
+                    sound.cached_spatial_pitch = result.pitch;
+                    sound.spatial_dirty = false; // Mark as clean
+                    (result.volume, result.pan, result.pitch, result.occlusion)
+                } else {
+                    (1.0, sound.pan, 1.0, 0.0)
+                }
+            } else if let SpatialPositionSource::Dyn(f) = &sound.spatial_position_source {
+                // The spatial position is dynamic, based upon the current tween state.
+                // Call to derive a value. This branch assumes a dyn fn.
+                // These are always considered "dirty".
+                if let Some(pos) = f(sound.spatial_tween_state()) {
+                    let result = calculate_spatial_with_cone(
+                        &pos,
+                        listener,
+                        spatial_params,
+                        sound.spatial_cone.as_ref(),
+                        sound.occlusion,
+                    );
+                    // Cache the results
+                    sound.cached_spatial_volume = result.volume;
+                    sound.cached_spatial_pan = result.pan;
+                    sound.cached_spatial_pitch = result.pitch;
+                    sound.spatial_dirty = false; // Mark as clean
+                    (result.volume, result.pan, result.pitch, result.occlusion)
+                } else {
+                    (1.0, sound.pan, 1.0, 0.0)
                 }
             } else {
                 (1.0, sound.pan, 1.0, 0.0)
@@ -473,7 +520,7 @@ pub(crate) fn mix_sounds(
         }
 
         // Only apply composition-time spatial audio if NO runtime position is set
-        let (listener_for_mixer, params_for_mixer) = if sound.spatial_position.is_some() {
+        let (listener_for_mixer, params_for_mixer) = if sound.spatial_position_source.is_some() {
             (None, None) // Runtime position will handle spatial audio
         } else {
             (Some(listener), Some(spatial_params)) // Use composition-time position

@@ -80,19 +80,21 @@ pub const PRIORITY_SPATIAL: u8 = 200;
 pub const PRIORITY_LAST: u8 = 255;
 
 // Module declarations
-mod events;
-mod track;
 mod bus;
-mod mixer;
+mod events;
 mod export;
 pub mod ids;
+mod mixer;
+mod spatial_position_source;
+mod track;
 
 // Re-export public types
-pub use events::*;
-pub use track::Track;
 pub use bus::{Bus, BusBuilder};
+pub use events::*;
+pub use ids::{BusId, BusIdGenerator, TrackId, TrackIdGenerator};
 pub use mixer::Mixer;
-pub use ids::{BusId, TrackId, BusIdGenerator, TrackIdGenerator};
+pub use spatial_position_source::{SpatialPositionSource, TweenState};
+pub use track::Track;
 
 #[cfg(test)]
 mod tests {

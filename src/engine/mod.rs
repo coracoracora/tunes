@@ -33,7 +33,7 @@ use crate::error::{Result, TunesError};
 use crate::synthesis::simd::{SimdWidth, SIMD};
 use crate::synthesis::spatial::{ListenerConfig, SoundCone, SpatialParams, SpatialPosition};
 use crate::synthesis::Sample;
-use crate::track::Mixer;
+use crate::track::{Mixer, SpatialPositionSource};
 use std::thread;
 use std::time::Duration;
 
@@ -1039,6 +1039,16 @@ impl AudioEngine {
     // ============================================================================
     // Spatial Audio Control Methods
     // ============================================================================
+
+    pub fn set_sound_position_source(
+        &self,
+        id: SoundId,
+        source: SpatialPositionSource,
+    ) -> Result<()> {
+        self.command_tx
+            .send(AudioCommand::SetSoundPositionSource { id, source })
+            .map_err(|_| TunesError::AudioEngineError("Failed to send command".to_string()))
+    }
 
     /// Set the 3D position of a playing sound
     ///

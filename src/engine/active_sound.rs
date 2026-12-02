@@ -2,8 +2,8 @@
 //!
 //! Contains state for sounds that are currently playing in the audio engine.
 
-use crate::synthesis::spatial::{SoundCone, SpatialPosition};
-use crate::track::Mixer;
+use crate::synthesis::spatial::SoundCone;
+use crate::track::{Mixer, SpatialPositionSource, TweenState};
 
 /// State for an actively playing sound
 pub(crate) struct ActiveSound {
@@ -15,8 +15,8 @@ pub(crate) struct ActiveSound {
     pub playback_rate: f32, // 1.0 = normal, 2.0 = double speed/pitch
     pub paused: bool,
     pub looping: bool,
-    pub spatial_position: Option<SpatialPosition>, // 3D position for spatial audio
-    pub spatial_cone: Option<SoundCone>,           // Optional directional cone
+    pub spatial_position_source: SpatialPositionSource, // 3D position for spatial audio
+    pub spatial_cone: Option<SoundCone>,                // Optional directional cone
     pub occlusion: f32, // Occlusion amount (0.0 = none, 1.0 = fully occluded)
     // Spatial audio caching (avoid recalculating every frame)
     pub cached_spatial_volume: f32,
@@ -41,6 +41,18 @@ pub(crate) struct ActiveSound {
 }
 
 impl ActiveSound {
+    /// Input for spatial tweening.
+    pub fn spatial_tween_state(&self) -> TweenState {
+        TweenState {
+            start_time: Some(0.0),
+            duration: self.mixer.total_duration(),
+            sample_clock: self.sample_clock,
+            elapsed_time: self.elapsed_time,
+        }
+    }
+}
+
+impl ActiveSound {
     /// Create a new active sound from a mixer
     pub fn new(mixer: Mixer, looping: bool) -> Self {
         Self {
@@ -52,7 +64,7 @@ impl ActiveSound {
             playback_rate: 1.0,
             paused: false,
             looping,
-            spatial_position: None,
+            spatial_position_source: SpatialPositionSource::None,
             spatial_cone: None,
             occlusion: 0.0,
             // Initialize spatial cache (will be calculated on first frame)

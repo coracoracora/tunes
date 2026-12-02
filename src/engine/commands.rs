@@ -2,7 +2,7 @@
 //!
 //! Commands are sent from the main thread to the audio thread via a lock-free channel.
 
-use crate::synthesis::spatial::{SoundCone, SpatialParams, SpatialPosition};
+use crate::{synthesis::spatial::{SoundCone, SpatialParams, SpatialPosition}, track::SpatialPositionSource};
 use std::path::PathBuf;
 
 /// Unique identifier for playing sounds
@@ -57,6 +57,10 @@ pub(crate) enum AudioCommand {
         id: SoundId,
         target_rate: f32, // Target playback rate
         duration: f32,    // Duration in seconds
+    },
+    SetSoundPositionSource {
+        id: SoundId,
+        source: SpatialPositionSource
     },
     SetSoundPosition {
         id: SoundId,
